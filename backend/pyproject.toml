@@ -16,6 +16,8 @@ dependencies = [
     "sqlalchemy>=2.0.35,<3.0.0",
     "alembic>=1.13.0,<2.0.0",
     "psycopg[binary]>=3.2.0,<4.0.0",
+    "argon2-cffi>=23.1.0,<26.0.0",
+    "pyjwt>=2.9.0,<3.0.0",
 ]
 
 [project.optional-dependencies]
@@ -46,7 +48,7 @@ select = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["S101"]  # allow assert in pytest tests
+"tests/**/*.py" = ["S101", "S105", "S106"]  # allow assert and test fixtures in pytest tests
 
 [tool.ruff.format]
 quote-style = "double"

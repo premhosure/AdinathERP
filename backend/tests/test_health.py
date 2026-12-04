@@ -59,6 +59,7 @@ def test_staging_requires_explicit_cors_origins() -> None:
             app_env=AppEnvironment.STAGING,
             cors_origins="",
             database_url="postgresql+psycopg://user:pw@db.example.com:5432/postgres?sslmode=require",
+            jwt_secret_key="test-only-jwt-secret-key-at-least-32-characters-long",
         )
 
 
@@ -78,6 +79,7 @@ def test_staging_and_production_require_database_url_and_tls() -> None:
             app_env=AppEnvironment.STAGING,
             cors_origins=["https://staging.example.com"],
             database_url=None,
+            jwt_secret_key="test-only-jwt-secret-key-at-least-32-characters-long",
         )
 
     with pytest.raises(ValueError, match="TLS is required"):
@@ -85,6 +87,7 @@ def test_staging_and_production_require_database_url_and_tls() -> None:
             app_env=AppEnvironment.PRODUCTION,
             cors_origins=["https://erp.example.com"],
             database_url="postgresql+psycopg://user:pw@db.example.com:5432/postgres",
+            jwt_secret_key="test-only-jwt-secret-key-at-least-32-characters-long",
         )
 
 
@@ -94,6 +97,7 @@ def test_production_disables_openapi_docs() -> None:
         app_env=AppEnvironment.PRODUCTION,
         cors_origins=["https://erp.example.com"],
         database_url="postgresql+psycopg://user:pw@db.example.com:5432/postgres?sslmode=require",
+        jwt_secret_key="test-only-jwt-secret-key-at-least-32-characters-long",
     )
     with TestClient(create_app(settings)) as client:
         assert client.get("/docs").status_code == 404

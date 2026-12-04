@@ -7,6 +7,7 @@ from typing import Annotated
 
 import pytest
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
@@ -187,10 +188,11 @@ def test_alembic_upgrade_downgrade_roundtrip() -> None:
     command.downgrade(alembic_cfg, "base")
     command.upgrade(alembic_cfg, "head")
 
+    expected_head = ScriptDirectory.from_config(alembic_cfg).get_current_head()
     engine = create_db_engine(Settings(app_env=AppEnvironment.DEVELOPMENT, database_url=test_url))
     try:
         with engine.connect() as conn:
             version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert version == "0001_initial_baseline"
+        assert version == expected_head
     finally:
         engine.dispose()

@@ -13,6 +13,8 @@ from app.core.database import (
     create_db_engine,
     create_session_factory,
 )
+from app.modules.auth.router import auth_router, rbac_router
+from app.modules.auth.security import SlidingWindowRateLimiter
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -24,6 +26,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = create_db_engine(active_settings) if active_settings.database_url else None
         app.state.db_engine = engine
         app.state.session_factory = create_session_factory(engine) if engine is not None else None
+        app.state.login_rate_limiter = SlidingWindowRateLimiter(
+            window_seconds=active_settings.auth_rate_limit_window_seconds,
+            max_attempts=active_settings.auth_rate_limit_max_attempts,
+        )
         try:
             yield
         finally:
@@ -32,19 +38,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application = FastAPI(
         title=active_settings.app_name,
-        version="0.2.0",
+        version="0.4.0",
         docs_url="/docs" if active_settings.app_env.value != "production" else None,
         redoc_url="/redoc" if active_settings.app_env.value != "production" else None,
         lifespan=lifespan,
     )
+    application.state.settings = active_settings
+    application.dependency_overrides[get_settings] = lambda: active_settings
 
     application.add_middleware(
         CORSMiddleware,
         allow_origins=active_settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-Timestamp"],
     )
+
+    application.include_router(auth_router, prefix=active_settings.api_v1_prefix)
+    application.include_router(rbac_router, prefix=active_settings.api_v1_prefix)
 
     @application.get("/health", tags=["health"])
     def health_check() -> JSONResponse:

@@ -1,9 +1,10 @@
 """Application configuration with strict Development, Staging, and Production rules."""
 
 import json
+import secrets
 from enum import StrEnum
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import parse_qs, urlparse
 
 from pydantic import Field, field_validator, model_validator
@@ -49,6 +50,31 @@ class Settings(BaseSettings):
     db_echo: bool = False
     db_require_tls: bool = False
 
+    # Backend-Managed Auth (ADR-008: Argon2id + short-lived JWT + HttpOnly refresh cookies).
+    jwt_secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(48))
+    jwt_algorithm: Literal["HS256"] = "HS256"
+    access_token_expire_minutes: int = Field(default=15, ge=1, le=60)
+    refresh_token_expire_days: int = Field(default=14, ge=1, le=90)
+    refresh_cookie_name: str = "adinath_refresh_token"
+    refresh_cookie_samesite: Literal["lax", "strict"] = "lax"
+    refresh_cookie_secure: bool | None = None
+
+    # Brute-force & rate-limit protections.
+    auth_max_failed_attempts: int = Field(default=5, ge=1, le=20)
+    auth_lockout_minutes: int = Field(default=15, ge=1, le=1440)
+    auth_rate_limit_window_seconds: int = Field(default=60, ge=5, le=3600)
+    auth_rate_limit_max_attempts: int = Field(default=15, ge=1, le=200)
+
+    # Idempotency key retention window.
+    idempotency_ttl_days: int = Field(default=14, ge=1, le=90)
+
+    @property
+    def is_refresh_cookie_secure(self) -> bool:
+        """Return whether refresh cookies require HTTPS (always True outside development)."""
+        if self.refresh_cookie_secure is not None:
+            return self.refresh_cookie_secure
+        return self.app_env != AppEnvironment.DEVELOPMENT
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
@@ -80,13 +106,28 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_boundaries(self) -> "Settings":
-        """Enforce environment-specific security and TLS database boundaries."""
+        """Enforce environment-specific security, auth secret, and TLS boundaries."""
         if "*" in self.cors_origins:
             raise ValueError("Wildcard '*' is forbidden in CORS_ORIGINS; specify explicit origins.")
         if self.app_env != AppEnvironment.DEVELOPMENT and not self.cors_origins:
             raise ValueError(
                 "CORS_ORIGINS must specify at least one explicit origin in staging/production."
             )
+
+        if len(self.jwt_secret_key.strip()) < 32:
+            raise ValueError("JWT_SECRET_KEY must be at least 32 characters long.")
+
+        if self.app_env != AppEnvironment.DEVELOPMENT:
+            if "jwt_secret_key" not in self.model_fields_set or (
+                "CHANGE_ME" in self.jwt_secret_key.upper()
+                or "DEV-ONLY" in self.jwt_secret_key.upper()
+            ):
+                raise ValueError(
+                    "JWT_SECRET_KEY must be explicitly set to a strong secret "
+                    "in staging/production."
+                )
+            if self.refresh_cookie_secure is False:
+                raise ValueError("REFRESH_COOKIE_SECURE cannot be false in staging and production.")
 
         tls_required = self.db_require_tls or self.app_env != AppEnvironment.DEVELOPMENT
         if self.app_env != AppEnvironment.DEVELOPMENT and not self.database_url:
