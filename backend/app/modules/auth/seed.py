@@ -16,6 +16,13 @@ BASELINE_PERMISSIONS: tuple[tuple[str, str, str], ...] = (
     ("settings:write", "settings", "Manage business settings, locations, and financial years"),
     ("catalog:read", "catalog", "View categories, brands, units, products, and pricing"),
     ("catalog:write", "catalog", "Create or update catalog items, conversions, and pricing"),
+    ("inventory:read", "inventory", "View stock balances, batches, and near-expiry alerts"),
+    (
+        "inventory:write",
+        "inventory",
+        "Create batches, opening/inward stock, transfers, and status moves",
+    ),
+    ("inventory:adjust", "inventory", "Execute controlled stock adjustments and write-offs"),
     ("audit:read", "audit", "View immutable audit log records"),
     ("reports:read", "reports", "View compliance and financial reports"),
 )
@@ -36,6 +43,9 @@ BASELINE_ROLES: tuple[dict[str, object], ...] = (
             "settings:write",
             "catalog:read",
             "catalog:write",
+            "inventory:read",
+            "inventory:write",
+            "inventory:adjust",
             "audit:read",
             "reports:read",
         ],
@@ -52,6 +62,9 @@ BASELINE_ROLES: tuple[dict[str, object], ...] = (
             "settings:read",
             "catalog:read",
             "catalog:write",
+            "inventory:read",
+            "inventory:write",
+            "inventory:adjust",
             "reports:read",
         ],
     },
@@ -61,7 +74,7 @@ BASELINE_ROLES: tuple[dict[str, object], ...] = (
         "description": "Counter sales and collection within configured discount limits.",
         "default_max_discount_pct": Decimal("5.00"),
         "is_read_only": False,
-        "permissions": ["catalog:read"],
+        "permissions": ["catalog:read", "inventory:read"],
     },
     {
         "code": "GODOWN_CLERK",
@@ -69,7 +82,7 @@ BASELINE_ROLES: tuple[dict[str, object], ...] = (
         "description": "Stock inwarding, batch tracking, transfers, and quarantine handling.",
         "default_max_discount_pct": Decimal("0.00"),
         "is_read_only": False,
-        "permissions": ["catalog:read"],
+        "permissions": ["catalog:read", "inventory:read", "inventory:write"],
     },
     {
         "code": "CA",
@@ -77,7 +90,7 @@ BASELINE_ROLES: tuple[dict[str, object], ...] = (
         "description": "Restricted read-only access to compliance reports scoped by FY.",
         "default_max_discount_pct": Decimal("0.00"),
         "is_read_only": True,
-        "permissions": ["catalog:read", "reports:read"],
+        "permissions": ["catalog:read", "inventory:read", "reports:read"],
     },
 )
 
