@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.idempotency import execute_idempotent
+from app.modules.audit.service import AuditContext
 from app.modules.auth import service
 from app.modules.auth.dependencies import (
     get_current_user,
@@ -104,11 +105,15 @@ def refresh_token(
 ) -> TokenResponse:
     """Rotate the HttpOnly refresh cookie and issue a fresh short-lived JWT access token."""
     raw_refresh = request.cookies.get(settings.refresh_cookie_name)
+    client_host = request.client.host if request.client else None
+    user_agent = request.headers.get("user-agent")
     try:
         access_token, expires_in, new_raw_refresh, profile = service.refresh_user_session(
             db,
             raw_refresh_token=raw_refresh,
             settings=settings,
+            ip_address=client_host,
+            user_agent=user_agent,
         )
     except HTTPException:
         _clear_refresh_cookie(response, settings)
@@ -132,7 +137,12 @@ def logout(
 ) -> Response:
     """Revoke the current session (if present) and clear the HttpOnly refresh cookie."""
     raw_refresh = request.cookies.get(settings.refresh_cookie_name)
-    service.logout_by_refresh_token(db, raw_refresh_token=raw_refresh)
+    service.logout_by_refresh_token(
+        db,
+        raw_refresh_token=raw_refresh,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
     _clear_refresh_cookie(response, settings)
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
@@ -141,6 +151,7 @@ def logout(
 @auth_router.post("/revoke-all", response_model=RevokeSessionsResponse)
 def revoke_all_sessions(
     payload: RevokeSessionsRequest,
+    request: Request,
     response: Response,
     current_user: Annotated[UserProfile, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
@@ -154,10 +165,16 @@ def revoke_all_sessions(
             detail="Insufficient permissions to revoke another user's sessions.",
         )
 
+    audit_ctx = AuditContext(
+        actor_user_id=current_user.id,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
     result = service.revoke_user_sessions(
         db,
         target_user_id=target_user_id,
         reason=payload.reason,
+        audit_ctx=audit_ctx,
     )
     if target_user_id == current_user.id:
         _clear_refresh_cookie(response, settings)
@@ -189,6 +206,7 @@ def list_roles(
 )
 def create_user(
     payload: UserCreateRequest,
+    request: Request,
     current_user: Annotated[UserProfile, Depends(require_permissions("users:write"))],
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -202,10 +220,11 @@ def create_user(
             detail="Idempotency-Key header is required.",
         )
 
-    # Redact raw password before hashing payload for idempotency comparison? No:
-    # hashing the full structured input (without storing raw password in DB!) lets
-    # conflicting passwords for the same Idempotency-Key be rejected while storing
-    # only the SHA-256 request_hash.
+    audit_ctx = AuditContext(
+        actor_user_id=current_user.id,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
     code, body, _replayed = execute_idempotent(
         db,
         user_id=current_user.id,
@@ -215,8 +234,8 @@ def create_user(
         ttl_days=settings.idempotency_ttl_days,
         status_code_on_create=status.HTTP_201_CREATED,
         request_timestamp=x_request_timestamp,
-        operation=lambda session: service.create_user_account(session, payload).model_dump(
-            mode="json"
-        ),
+        operation=lambda session: service.create_user_account(
+            session, payload, audit_ctx=audit_ctx
+        ).model_dump(mode="json"),
     )
     return JSONResponse(status_code=code, content=body)

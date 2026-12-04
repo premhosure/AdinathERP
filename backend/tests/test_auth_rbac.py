@@ -8,7 +8,7 @@ import pytest
 from alembic.config import Config
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
+from sqlalchemy import select
 
 from alembic import command
 from app.core.config import AppEnvironment, Settings
@@ -96,10 +96,11 @@ def test_sliding_window_rate_limiter_blocks_after_limit() -> None:
 
 
 def _setup_clean_auth_db(test_url: str) -> tuple[Settings, object, object]:
-    """Reset disposable test DB to Alembic head and seed baseline system roles/permissions."""
+    """Reset disposable test DB via Alembic downgrade/upgrade and seed system RBAC."""
     alembic_cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     alembic_cfg.set_main_option("sqlalchemy.url", test_url)
+    command.downgrade(alembic_cfg, "base")
     command.upgrade(alembic_cfg, "head")
 
     settings = Settings(
@@ -113,14 +114,6 @@ def _setup_clean_auth_db(test_url: str) -> tuple[Settings, object, object]:
     )
     engine = create_db_engine(settings)
     session_factory = create_session_factory(engine)
-
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "TRUNCATE TABLE idempotency_keys, refresh_tokens, user_sessions, "
-                "user_roles, role_permissions, users, permissions, roles CASCADE"
-            )
-        )
 
     with transactional_session(session_factory) as db:
         seed_baseline_rbac(db)

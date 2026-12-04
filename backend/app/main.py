@@ -13,6 +13,7 @@ from app.core.database import (
     create_db_engine,
     create_session_factory,
 )
+from app.modules.audit.router import audit_router
 from app.modules.auth.router import auth_router, rbac_router
 from app.modules.auth.security import SlidingWindowRateLimiter
 from app.modules.locations.router import locations_router
@@ -56,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-Timestamp"],
     )
 
+    application.include_router(audit_router, prefix=active_settings.api_v1_prefix)
     application.include_router(auth_router, prefix=active_settings.api_v1_prefix)
     application.include_router(rbac_router, prefix=active_settings.api_v1_prefix)
     application.include_router(locations_router, prefix=active_settings.api_v1_prefix)

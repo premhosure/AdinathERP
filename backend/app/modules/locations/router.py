@@ -3,13 +3,14 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.idempotency import execute_idempotent
+from app.modules.audit.service import AuditContext
 from app.modules.auth.dependencies import require_non_readonly, require_permissions
 from app.modules.auth.schemas import UserProfile
 from app.modules.locations import service
@@ -39,6 +40,7 @@ def list_locations(
 )
 def create_location(
     payload: LocationCreateRequest,
+    request: Request,
     current_user: Annotated[UserProfile, Depends(require_permissions("settings:write"))],
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -52,6 +54,11 @@ def create_location(
             detail="Idempotency-Key header is required.",
         )
 
+    audit_ctx = AuditContext(
+        actor_user_id=current_user.id,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
     code, body, _replayed = execute_idempotent(
         db,
         user_id=current_user.id,
@@ -61,7 +68,9 @@ def create_location(
         ttl_days=settings.idempotency_ttl_days,
         status_code_on_create=status.HTTP_201_CREATED,
         request_timestamp=x_request_timestamp,
-        operation=lambda session: service.create_location(session, payload).model_dump(mode="json"),
+        operation=lambda session: service.create_location(
+            session, payload, audit_ctx=audit_ctx
+        ).model_dump(mode="json"),
     )
     return JSONResponse(status_code=code, content=body)
 
@@ -74,8 +83,16 @@ def create_location(
 def update_location(
     location_id: uuid.UUID,
     payload: LocationUpdateRequest,
-    _current_user: Annotated[UserProfile, Depends(require_permissions("settings:write"))],
+    request: Request,
+    current_user: Annotated[UserProfile, Depends(require_permissions("settings:write"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> LocationRead:
     """Update a location's metadata, active state, or default status."""
-    return service.update_location(db, location_id=location_id, payload=payload)
+    audit_ctx = AuditContext(
+        actor_user_id=current_user.id,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
+    return service.update_location(
+        db, location_id=location_id, payload=payload, audit_ctx=audit_ctx
+    )

@@ -9,7 +9,6 @@ import pytest
 from alembic.config import Config
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
@@ -34,10 +33,11 @@ TEST_JWT_SECRET = "test-only-jwt-secret-key-at-least-32-characters-long"
 def _setup_clean_phase0_db(
     test_url: str,
 ) -> tuple[Settings, object, object, Business, Location, FinancialYear]:
-    """Reset disposable DB to Alembic head and seed RBAC, owner/CA users, and default setup."""
+    """Reset disposable DB via Alembic downgrade/upgrade and seed RBAC + default setup."""
     alembic_cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     alembic_cfg.set_main_option("sqlalchemy.url", test_url)
+    command.downgrade(alembic_cfg, "base")
     command.upgrade(alembic_cfg, "head")
 
     settings = Settings(
@@ -49,15 +49,6 @@ def _setup_clean_phase0_db(
     )
     engine = create_db_engine(settings)
     session_factory = create_session_factory(engine)
-
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "TRUNCATE TABLE document_sequences, financial_years, locations, businesses, "
-                "idempotency_keys, refresh_tokens, user_sessions, user_roles, "
-                "role_permissions, users, permissions, roles CASCADE"
-            )
-        )
 
     with transactional_session(session_factory) as db:
         seed_baseline_rbac(db)

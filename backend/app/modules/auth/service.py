@@ -8,6 +8,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.modules.audit.service import AuditContext, record_audit_event
 from app.modules.auth import repository
 from app.modules.auth.models import RefreshToken, User, UserRole, UserSession
 from app.modules.auth.schemas import (
@@ -90,18 +91,52 @@ def authenticate_user(
 
     if user is None:
         verify_dummy_password(password)
+        record_audit_event(
+            db,
+            action="AUTH_LOGIN_FAILED",
+            entity_type="user",
+            reason="invalid_credentials",
+            after_state={"username": normalized_username},
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password.",
         )
 
     if not user.is_active:
+        record_audit_event(
+            db,
+            action="AUTH_LOGIN_FAILED",
+            entity_type="user",
+            entity_id=user.id,
+            actor_user_id=user.id,
+            reason="account_inactive",
+            after_state={"username": user.username},
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Account is inactive.",
         )
 
     if user.locked_until is not None and user.locked_until > now:
+        record_audit_event(
+            db,
+            action="AUTH_LOGIN_FAILED",
+            entity_type="user",
+            entity_id=user.id,
+            actor_user_id=user.id,
+            reason="account_locked",
+            after_state={"username": user.username, "locked_until": user.locked_until},
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Account is temporarily locked due to repeated failed login attempts.",
@@ -111,6 +146,21 @@ def authenticate_user(
         user.failed_login_attempts += 1
         if user.failed_login_attempts >= settings.auth_max_failed_attempts:
             user.locked_until = now + timedelta(minutes=settings.auth_lockout_minutes)
+        record_audit_event(
+            db,
+            action="AUTH_LOGIN_FAILED",
+            entity_type="user",
+            entity_id=user.id,
+            actor_user_id=user.id,
+            reason="invalid_password",
+            after_state={
+                "username": user.username,
+                "failed_login_attempts": user.failed_login_attempts,
+                "locked": user.locked_until is not None,
+            },
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -143,6 +193,16 @@ def authenticate_user(
         expires_at=refresh_expiry,
     )
     db.add(refresh_record)
+    record_audit_event(
+        db,
+        action="AUTH_LOGIN_SUCCESS",
+        entity_type="user_session",
+        entity_id=session.id,
+        actor_user_id=user.id,
+        after_state={"username": user.username},
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )
     db.commit()
 
     access_token, expires_in = create_access_token(
@@ -159,6 +219,8 @@ def refresh_user_session(
     *,
     raw_refresh_token: str | None,
     settings: Settings,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
 ) -> tuple[str, int, str, UserProfile]:
     """Rotate a refresh token atomically; revoke the entire token family on reuse."""
     if not raw_refresh_token:
@@ -191,6 +253,16 @@ def refresh_user_session(
             session=session,
             revoked_at=now,
             reason="refresh_token_reuse_detected",
+        )
+        record_audit_event(
+            db,
+            action="AUTH_REFRESH_REUSE_DETECTED",
+            entity_type="user_session",
+            entity_id=session.id,
+            actor_user_id=session.user_id,
+            reason="refresh_token_reuse_detected",
+            ip_address=ip_address,
+            user_agent=user_agent,
         )
         db.commit()
         raise HTTPException(
@@ -239,7 +311,13 @@ def refresh_user_session(
     return access_token, expires_in, new_raw_refresh, build_user_profile(user)
 
 
-def logout_by_refresh_token(db: Session, *, raw_refresh_token: str | None) -> None:
+def logout_by_refresh_token(
+    db: Session,
+    *,
+    raw_refresh_token: str | None,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> None:
     """Revoke the session associated with the provided refresh cookie if present."""
     if not raw_refresh_token:
         return
@@ -258,6 +336,16 @@ def logout_by_refresh_token(db: Session, *, raw_refresh_token: str | None) -> No
         revoked_at=datetime.now(UTC),
         reason="user_logout",
     )
+    record_audit_event(
+        db,
+        action="AUTH_LOGOUT",
+        entity_type="user_session",
+        entity_id=session.id,
+        actor_user_id=session.user_id,
+        reason="user_logout",
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )
     db.commit()
 
 
@@ -266,6 +354,7 @@ def revoke_user_sessions(
     *,
     target_user_id: uuid.UUID,
     reason: str,
+    audit_ctx: AuditContext | None = None,
 ) -> RevokeSessionsResponse:
     """Immediately revoke all sessions and invalidate active access tokens for a user."""
     user = repository.get_user_by_id(db, target_user_id, for_update=True)
@@ -281,6 +370,17 @@ def revoke_user_sessions(
         revoked_at=datetime.now(UTC),
         reason=reason,
     )
+    record_audit_event(
+        db,
+        action="AUTH_REVOKE_ALL",
+        entity_type="user",
+        entity_id=user.id,
+        actor_user_id=audit_ctx.actor_user_id if audit_ctx else user.id,
+        reason=reason,
+        after_state={"revoked_sessions_count": revoked_count},
+        ip_address=audit_ctx.ip_address if audit_ctx else None,
+        user_agent=audit_ctx.user_agent if audit_ctx else None,
+    )
     db.commit()
     return RevokeSessionsResponse(
         user_id=user.id,
@@ -289,7 +389,12 @@ def revoke_user_sessions(
     )
 
 
-def create_user_account(db: Session, payload: UserCreateRequest) -> UserProfile:
+def create_user_account(
+    db: Session,
+    payload: UserCreateRequest,
+    *,
+    audit_ctx: AuditContext | None = None,
+) -> UserProfile:
     """Create a user account and assign requested roles inside the caller's transaction."""
     normalized_username = payload.username.strip().lower()
     if repository.get_user_by_username(db, normalized_username) is not None:
@@ -336,7 +441,18 @@ def create_user_account(db: Session, payload: UserCreateRequest) -> UserProfile:
     loaded = repository.get_user_by_id(db, user.id)
     if loaded is None:
         raise RuntimeError("Failed to reload newly created user.")
-    return build_user_profile(loaded)
+    profile = build_user_profile(loaded)
+    record_audit_event(
+        db,
+        action="USER_CREATED",
+        entity_type="user",
+        entity_id=user.id,
+        actor_user_id=audit_ctx.actor_user_id if audit_ctx else None,
+        after_state=profile.model_dump(mode="json"),
+        ip_address=audit_ctx.ip_address if audit_ctx else None,
+        user_agent=audit_ctx.user_agent if audit_ctx else None,
+    )
+    return profile
 
 
 def list_all_roles(db: Session) -> list[RoleSummary]:

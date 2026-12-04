@@ -5,6 +5,7 @@ import uuid
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.modules.audit.service import AuditContext, record_audit_event
 from app.modules.locations import repository
 from app.modules.locations.models import Location
 from app.modules.locations.schemas import (
@@ -26,7 +27,12 @@ def list_business_locations(db: Session) -> list[LocationRead]:
     ]
 
 
-def create_location(db: Session, payload: LocationCreateRequest) -> LocationRead:
+def create_location(
+    db: Session,
+    payload: LocationCreateRequest,
+    *,
+    audit_ctx: AuditContext | None = None,
+) -> LocationRead:
     """Create a location inside the caller's transaction."""
     business = settings_repository.get_primary_business(db, for_update=True)
     if business is None:
@@ -64,7 +70,18 @@ def create_location(db: Session, payload: LocationCreateRequest) -> LocationRead
     )
     db.add(location)
     db.flush()
-    return LocationRead.model_validate(location)
+    result = LocationRead.model_validate(location)
+    record_audit_event(
+        db,
+        action="LOCATION_CREATED",
+        entity_type="location",
+        entity_id=location.id,
+        actor_user_id=audit_ctx.actor_user_id if audit_ctx else None,
+        after_state=result.model_dump(mode="json"),
+        ip_address=audit_ctx.ip_address if audit_ctx else None,
+        user_agent=audit_ctx.user_agent if audit_ctx else None,
+    )
+    return result
 
 
 def update_location(
@@ -72,6 +89,7 @@ def update_location(
     *,
     location_id: uuid.UUID,
     payload: LocationUpdateRequest,
+    audit_ctx: AuditContext | None = None,
 ) -> LocationRead:
     """Update an existing location safely preserving active-default invariants."""
     location = repository.get_location_by_id(db, location_id, for_update=True)
@@ -80,6 +98,8 @@ def update_location(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Location not found.",
         )
+
+    before = LocationRead.model_validate(location).model_dump(mode="json")
 
     new_is_active = payload.is_active if payload.is_active is not None else location.is_active
     new_is_default = payload.is_default if payload.is_default is not None else location.is_default
@@ -106,6 +126,19 @@ def update_location(
         location.address = payload.address.strip() or None
     location.is_active = new_is_active
     location.is_default = new_is_default
+    db.flush()
+    after = LocationRead.model_validate(location).model_dump(mode="json")
+    record_audit_event(
+        db,
+        action="LOCATION_UPDATED",
+        entity_type="location",
+        entity_id=location.id,
+        actor_user_id=audit_ctx.actor_user_id if audit_ctx else None,
+        before_state=before,
+        after_state=after,
+        ip_address=audit_ctx.ip_address if audit_ctx else None,
+        user_agent=audit_ctx.user_agent if audit_ctx else None,
+    )
 
     db.commit()
     db.refresh(location)

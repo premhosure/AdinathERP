@@ -14,6 +14,7 @@ BASELINE_PERMISSIONS: tuple[tuple[str, str, str], ...] = (
     ("auth:revoke_sessions", "auth", "Revoke active login sessions for any user"),
     ("settings:read", "settings", "View business settings, locations, and financial years"),
     ("settings:write", "settings", "Manage business settings, locations, and financial years"),
+    ("audit:read", "audit", "View immutable audit log records"),
     ("reports:read", "reports", "View compliance and financial reports"),
 )
 
@@ -31,6 +32,7 @@ BASELINE_ROLES: tuple[dict[str, object], ...] = (
             "auth:revoke_sessions",
             "settings:read",
             "settings:write",
+            "audit:read",
             "reports:read",
         ],
     },

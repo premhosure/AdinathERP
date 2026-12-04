@@ -6,6 +6,7 @@ from datetime import date
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.modules.audit.service import AuditContext, record_audit_event
 from app.modules.locations import repository as locations_repository
 from app.modules.locations.models import Location
 from app.modules.settings import repository
@@ -31,9 +32,16 @@ def get_business_profile(db: Session) -> BusinessRead:
     return BusinessRead.model_validate(business)
 
 
-def upsert_business_profile(db: Session, payload: BusinessUpsertRequest) -> BusinessRead:
+def upsert_business_profile(
+    db: Session,
+    payload: BusinessUpsertRequest,
+    *,
+    audit_ctx: AuditContext | None = None,
+) -> BusinessRead:
     """Create or update the primary business profile."""
     business = repository.get_primary_business(db, for_update=True)
+    before = BusinessRead.model_validate(business).model_dump(mode="json") if business else None
+    action = "BUSINESS_CREATED" if business is None else "BUSINESS_UPDATED"
     normalized_gstin = payload.gstin.strip().upper() if payload.gstin else None
     normalized_state = payload.state_code.strip().upper() if payload.state_code else None
     normalized_currency = payload.base_currency.strip().upper()
@@ -57,6 +65,19 @@ def upsert_business_profile(db: Session, payload: BusinessUpsertRequest) -> Busi
         business.base_currency = normalized_currency
         business.settings_json = payload.settings_json
 
+    db.flush()
+    after = BusinessRead.model_validate(business).model_dump(mode="json")
+    record_audit_event(
+        db,
+        action=action,
+        entity_type="business",
+        entity_id=business.id,
+        actor_user_id=audit_ctx.actor_user_id if audit_ctx else None,
+        before_state=before,
+        after_state=after,
+        ip_address=audit_ctx.ip_address if audit_ctx else None,
+        user_agent=audit_ctx.user_agent if audit_ctx else None,
+    )
     db.commit()
     db.refresh(business)
     return BusinessRead.model_validate(business)
@@ -73,7 +94,12 @@ def list_financial_years(db: Session) -> list[FinancialYearRead]:
     ]
 
 
-def create_financial_year(db: Session, payload: FinancialYearCreateRequest) -> FinancialYearRead:
+def create_financial_year(
+    db: Session,
+    payload: FinancialYearCreateRequest,
+    *,
+    audit_ctx: AuditContext | None = None,
+) -> FinancialYearRead:
     """Create a non-overlapping financial year inside the caller's transaction."""
     business = repository.get_primary_business(db, for_update=True)
     if business is None:
@@ -114,10 +140,26 @@ def create_financial_year(db: Session, payload: FinancialYearCreateRequest) -> F
     )
     db.add(fy)
     db.flush()
-    return FinancialYearRead.model_validate(fy)
+    result = FinancialYearRead.model_validate(fy)
+    record_audit_event(
+        db,
+        action="FY_CREATED",
+        entity_type="financial_year",
+        entity_id=fy.id,
+        actor_user_id=audit_ctx.actor_user_id if audit_ctx else None,
+        after_state=result.model_dump(mode="json"),
+        ip_address=audit_ctx.ip_address if audit_ctx else None,
+        user_agent=audit_ctx.user_agent if audit_ctx else None,
+    )
+    return result
 
 
-def activate_financial_year(db: Session, *, fy_id: uuid.UUID) -> FinancialYearRead:
+def activate_financial_year(
+    db: Session,
+    *,
+    fy_id: uuid.UUID,
+    audit_ctx: AuditContext | None = None,
+) -> FinancialYearRead:
     """Set a non-closed financial year as the single active FY."""
     fy = repository.get_financial_year_by_id(db, fy_id, for_update=True)
     if fy is None:
@@ -131,16 +173,34 @@ def activate_financial_year(db: Session, *, fy_id: uuid.UUID) -> FinancialYearRe
             detail="Closed financial years cannot be activated.",
         )
 
+    before = FinancialYearRead.model_validate(fy).model_dump(mode="json")
     if not fy.is_active:
         repository.clear_active_financial_year(db, business_id=fy.business_id)
         fy.is_active = True
+        db.flush()
+        record_audit_event(
+            db,
+            action="FY_ACTIVATED",
+            entity_type="financial_year",
+            entity_id=fy.id,
+            actor_user_id=audit_ctx.actor_user_id if audit_ctx else None,
+            before_state=before,
+            after_state=FinancialYearRead.model_validate(fy).model_dump(mode="json"),
+            ip_address=audit_ctx.ip_address if audit_ctx else None,
+            user_agent=audit_ctx.user_agent if audit_ctx else None,
+        )
 
     db.commit()
     db.refresh(fy)
     return FinancialYearRead.model_validate(fy)
 
 
-def close_financial_year(db: Session, *, fy_id: uuid.UUID) -> FinancialYearRead:
+def close_financial_year(
+    db: Session,
+    *,
+    fy_id: uuid.UUID,
+    audit_ctx: AuditContext | None = None,
+) -> FinancialYearRead:
     """Mark a financial year as closed and inactive."""
     fy = repository.get_financial_year_by_id(db, fy_id, for_update=True)
     if fy is None:
@@ -149,8 +209,21 @@ def close_financial_year(db: Session, *, fy_id: uuid.UUID) -> FinancialYearRead:
             detail="Financial year not found.",
         )
 
+    before = FinancialYearRead.model_validate(fy).model_dump(mode="json")
     fy.is_closed = True
     fy.is_active = False
+    db.flush()
+    record_audit_event(
+        db,
+        action="FY_CLOSED",
+        entity_type="financial_year",
+        entity_id=fy.id,
+        actor_user_id=audit_ctx.actor_user_id if audit_ctx else None,
+        before_state=before,
+        after_state=FinancialYearRead.model_validate(fy).model_dump(mode="json"),
+        ip_address=audit_ctx.ip_address if audit_ctx else None,
+        user_agent=audit_ctx.user_agent if audit_ctx else None,
+    )
     db.commit()
     db.refresh(fy)
     return FinancialYearRead.model_validate(fy)
@@ -168,7 +241,10 @@ def list_document_sequences(db: Session) -> list[DocumentSequenceRead]:
 
 
 def create_document_sequence(
-    db: Session, payload: DocumentSequenceCreateRequest
+    db: Session,
+    payload: DocumentSequenceCreateRequest,
+    *,
+    audit_ctx: AuditContext | None = None,
 ) -> DocumentSequenceRead:
     """Create a document numbering sequence scoped by FY and optional location."""
     business = repository.get_primary_business(db, for_update=True)
@@ -217,7 +293,18 @@ def create_document_sequence(
     )
     db.add(sequence)
     db.flush()
-    return DocumentSequenceRead.model_validate(sequence)
+    result = DocumentSequenceRead.model_validate(sequence)
+    record_audit_event(
+        db,
+        action="SEQUENCE_CREATED",
+        entity_type="document_sequence",
+        entity_id=sequence.id,
+        actor_user_id=audit_ctx.actor_user_id if audit_ctx else None,
+        after_state=result.model_dump(mode="json"),
+        ip_address=audit_ctx.ip_address if audit_ctx else None,
+        user_agent=audit_ctx.user_agent if audit_ctx else None,
+    )
+    return result
 
 
 def allocate_next_document_number(
