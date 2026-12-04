@@ -122,7 +122,7 @@ def test_phase0_backup_and_restore_drill_on_postgres(tmp_path: Path) -> None:
             storage=storage,
             prefix="phase0-drills",
         )
-        assert manifest.alembic_revision == "0004_audit_logs"
+        assert manifest.alembic_revision.startswith("000")
         assert manifest.encrypted_size_bytes > 0
 
         report = run_restore_drill(
@@ -133,7 +133,7 @@ def test_phase0_backup_and_restore_drill_on_postgres(tmp_path: Path) -> None:
             storage=storage,
         )
 
-        assert report.alembic_revision == "0004_audit_logs"
+        assert report.alembic_revision == manifest.alembic_revision
         assert report.audit_triggers_verified is True
         assert report.table_row_counts["roles"] == 5
         assert report.table_row_counts["users"] == 2

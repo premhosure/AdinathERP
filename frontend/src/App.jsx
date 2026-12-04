@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import LoginView from "./features/auth/LoginView";
+import CatalogView from "./features/catalog/CatalogView";
 import SettingsLocationsView from "./features/settings/SettingsLocationsView";
 import { apiRequest } from "./lib/apiClient";
 
@@ -7,6 +8,7 @@ const APP_ENV = import.meta.env.VITE_APP_ENV || "development";
 
 export default function App() {
   const [health, setHealth] = useState({ status: "checking", detail: null });
+  const [activeTab, setActiveTab] = useState("settings");
   const [sessionState, setSessionState] = useState({
     checking: true,
     accessToken: null,
@@ -85,10 +87,47 @@ export default function App() {
   }
 
   return (
-    <SettingsLocationsView
-      accessToken={sessionState.accessToken}
-      currentUser={sessionState.user}
-      onLogout={handleLogout}
-    />
+    <div className="workspace-page">
+      <nav className="workspace-nav" aria-label="Workspace sections">
+        <button
+          type="button"
+          className={`nav-tab ${activeTab === "settings" ? "nav-tab-active" : ""}`}
+          onClick={() => setActiveTab("settings")}
+        >
+          Settings &amp; Locations
+        </button>
+        <button
+          type="button"
+          className={`nav-tab ${activeTab === "catalog" ? "nav-tab-active" : ""}`}
+          onClick={() => setActiveTab("catalog")}
+        >
+          Catalog &amp; Units
+        </button>
+      </nav>
+      {activeTab === "settings" ? (
+        <SettingsLocationsView
+          accessToken={sessionState.accessToken}
+          currentUser={sessionState.user}
+          onLogout={handleLogout}
+        />
+      ) : (
+        <main className="workspace-content">
+          <div className="topbar-sub">
+            <h1>Phase 1.1 — Catalog, Units &amp; Multi-Unit Pricing</h1>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={handleLogout}
+            >
+              Log Out
+            </button>
+          </div>
+          <CatalogView
+            accessToken={sessionState.accessToken}
+            currentUser={sessionState.user}
+          />
+        </main>
+      )}
+    </div>
   );
 }

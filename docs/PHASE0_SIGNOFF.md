@@ -19,9 +19,9 @@ This document tracks completion of **Phase 0 (Sub-Milestones 0.1–0.8)** from `
 
 ---
 
-## Remaining Human-Gated Items Before Phase 1
+## Remaining Human-Gated Items
 
-1. **Cloud Staging Drill (`0.7` / `0.8`):** Provision the dedicated **Staging Supabase project** and off-site **S3-compatible bucket**, run `backend/scripts/supabase_lockdown.sql`, execute `backup` + `restore-drill`, and update `docs/RECOVERY_DRILL_LOG.md` with observed RPO/RTO timings.
-2. **Phase 1 Business Confirmations (`docs/ERP_REQUIREMENTS.md`):**
-   - **`Q4` (Expired Stock Clearance):** Confirm whether expired batches exit inventory *only* via `EXPIRED` write-off / supplier-return vouchers (never via sales billing).
-   - **`Q10` (Minimum Selling Price / Cost Floor):** Confirm whether selling below batch purchase cost triggers a non-blocking warning (with permission control) or a hard block.
+1. **Cloud Staging Drill (`0.7` / `0.8` — Deferred During Local Phase 1 Build):** Provision the dedicated **Staging Supabase project** and off-site **S3-compatible bucket**, run `backend/scripts/supabase_lockdown.sql`, execute `backup` + `restore-drill`, and update `docs/RECOVERY_DRILL_LOG.md` with observed RPO/RTO timings before Staging/Production deployment.
+2. **Phase 1 Business Confirmations (`docs/ERP_REQUIREMENTS.md` — Confirmed):**
+   - **`Q4` (`CONFIRMED`):** Expired batches exit inventory *only* via `EXPIRED` write-off or supplier-return vouchers (never via sales billing).
+   - **`Q10` (`CONFIRMED`):** **Hard block** — never allow configuring or selling below batch purchase cost / unit cost floor.

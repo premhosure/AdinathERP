@@ -14,6 +14,8 @@ BASELINE_PERMISSIONS: tuple[tuple[str, str, str], ...] = (
     ("auth:revoke_sessions", "auth", "Revoke active login sessions for any user"),
     ("settings:read", "settings", "View business settings, locations, and financial years"),
     ("settings:write", "settings", "Manage business settings, locations, and financial years"),
+    ("catalog:read", "catalog", "View categories, brands, units, products, and pricing"),
+    ("catalog:write", "catalog", "Create or update catalog items, conversions, and pricing"),
     ("audit:read", "audit", "View immutable audit log records"),
     ("reports:read", "reports", "View compliance and financial reports"),
 )
@@ -32,6 +34,8 @@ BASELINE_ROLES: tuple[dict[str, object], ...] = (
             "auth:revoke_sessions",
             "settings:read",
             "settings:write",
+            "catalog:read",
+            "catalog:write",
             "audit:read",
             "reports:read",
         ],
@@ -46,6 +50,8 @@ BASELINE_ROLES: tuple[dict[str, object], ...] = (
             "users:read",
             "roles:read",
             "settings:read",
+            "catalog:read",
+            "catalog:write",
             "reports:read",
         ],
     },
@@ -55,7 +61,7 @@ BASELINE_ROLES: tuple[dict[str, object], ...] = (
         "description": "Counter sales and collection within configured discount limits.",
         "default_max_discount_pct": Decimal("5.00"),
         "is_read_only": False,
-        "permissions": [],
+        "permissions": ["catalog:read"],
     },
     {
         "code": "GODOWN_CLERK",
@@ -63,7 +69,7 @@ BASELINE_ROLES: tuple[dict[str, object], ...] = (
         "description": "Stock inwarding, batch tracking, transfers, and quarantine handling.",
         "default_max_discount_pct": Decimal("0.00"),
         "is_read_only": False,
-        "permissions": [],
+        "permissions": ["catalog:read"],
     },
     {
         "code": "CA",
@@ -71,7 +77,7 @@ BASELINE_ROLES: tuple[dict[str, object], ...] = (
         "description": "Restricted read-only access to compliance reports scoped by FY.",
         "default_max_discount_pct": Decimal("0.00"),
         "is_read_only": True,
-        "permissions": ["reports:read"],
+        "permissions": ["catalog:read", "reports:read"],
     },
 )
 
