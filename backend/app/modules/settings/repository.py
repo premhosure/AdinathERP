@@ -40,6 +40,16 @@ def get_financial_year_by_id(
     return db.scalar(stmt)
 
 
+def get_active_financial_year(db: Session, *, business_id: uuid.UUID) -> FinancialYear | None:
+    """Fetch the currently active open financial year for the business."""
+    return db.scalar(
+        select(FinancialYear).where(
+            FinancialYear.business_id == business_id,
+            FinancialYear.is_active.is_(True),
+        )
+    )
+
+
 def get_financial_year_by_code(
     db: Session,
     *,

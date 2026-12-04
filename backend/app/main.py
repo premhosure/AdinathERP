@@ -19,6 +19,7 @@ from app.modules.auth.security import SlidingWindowRateLimiter
 from app.modules.catalog.router import catalog_router
 from app.modules.inventory.router import inventory_router
 from app.modules.locations.router import locations_router
+from app.modules.parties.router import parties_router
 from app.modules.settings.router import settings_router
 
 
@@ -63,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(auth_router, prefix=active_settings.api_v1_prefix)
     application.include_router(catalog_router, prefix=active_settings.api_v1_prefix)
     application.include_router(inventory_router, prefix=active_settings.api_v1_prefix)
+    application.include_router(parties_router, prefix=active_settings.api_v1_prefix)
     application.include_router(rbac_router, prefix=active_settings.api_v1_prefix)
     application.include_router(locations_router, prefix=active_settings.api_v1_prefix)
     application.include_router(settings_router, prefix=active_settings.api_v1_prefix)
