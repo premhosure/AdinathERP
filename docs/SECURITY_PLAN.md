@@ -9,25 +9,26 @@
 
 ---
 
-## 2. Authentication Strategy Evaluation (Phase 0 Gate)
+## 2. Authentication Strategy Evaluation (Sub-Milestone 0.3 Gate — Approved)
 
-Before implementing authentication in Phase 0, the project must evaluate and choose between two options and record the final choice in `docs/DECISIONS.md`:
+Before implementing authentication in Phase 0, the project evaluated Option A vs. Option B against portability, RBAC coupling, session revocation, Dev/Staging/Prod parity, and credential isolation (`docs/DECISIONS.md` — `ADR-008`):
 
-| Evaluation Criterion | Option A: Managed Auth (e.g., Supabase Auth) | Option B: Backend-Managed Auth (FastAPI + Argon2id + JWT/Cookies) |
+| Evaluation Criterion | Option A: Managed Auth (e.g., Supabase Auth) *(Declined)* | Option B: Backend-Managed Auth *(Accepted)* |
 | :--- | :--- | :--- |
 | **Cloud Portability** | Moderate lock-in to provider auth API/JWT issuer unless abstracted | **High portability** — runs identically on any cloud host or local PostgreSQL |
-| **RBAC & Custom Claims** | Custom permissions, discount caps, location scope, and CA FY limits still live in ERP PostgreSQL | **Unified** — user identity, roles, permissions, sessions, and audit live in one DB transaction |
-| **Dev/Staging Parity** | Requires separate managed auth projects or local Supabase stack | **Simple** — identical FastAPI auth code across Dev, Staging, and Prod |
-| **Maintenance Burden** | Provider handles email/MFA/password reset flows | Team owns password hashing, token rotation, reset flows, and rate limiting |
-| **Credential Isolation** | Requires strict separation so browser doesn't bypass FastAPI via Supabase Data API | **Zero external auth keys exposed to browser** |
+| **RBAC & Custom Claims** | Custom permissions, discount caps, location scope, and CA FY limits still live in ERP PostgreSQL, causing dual-store sync | **Unified** — user identity, roles, permissions, sessions, and audit live in one ACID DB |
+| **Dev/Staging Parity** | Local Docker Compose PostgreSQL does not include Supabase Auth unless running a full local Supabase stack | **Identical** — exact same FastAPI auth code across `development`, `staging`, and `production` |
+| **Session Revocation** | Requires extra sync/checks for immediate access revocation on lost shop devices | **Instant** — server-side refresh session families revoke immediately |
+| **Maintenance Burden** | Provider handles email/MFA/password reset flows | Team owns Argon2id hashing, token rotation/reuse detection, reset flows, and rate limiting |
+| **Credential Isolation** | Risk of exposing Supabase keys in React or bypassing FastAPI via Data API | **Zero external auth keys exposed to browser**; PostgREST/Data API stays locked down |
 
-> **Status:** `EVALUATION REQUIRED IN PHASE 0` — No auth code is written until this choice is finalized. Whichever option is chosen, **authorization, RBAC, and business-rule enforcement remain 100% inside FastAPI.**
+> **Status:** `ACCEPTED (Option B — Backend-Managed Auth)` — Approved in Sub-Milestone `0.3` (`ADR-008`). Authorization, RBAC, session revocation, and business-rule enforcement live 100% inside FastAPI + PostgreSQL.
 
 ---
 
 ## 3. Session Security & Credential Storage
 
-- **Password Storage (if Backend-Managed):** Argon2id (primary) with strong memory/time parameters; minimum password length and breach/complexity checks.
+- **Password Storage:** Argon2id (primary) with strong memory/time parameters; minimum password length and complexity checks.
 - **Session & Token Design:**
   - Short-lived access tokens (e.g., 15 minutes).
   - Refresh tokens stored in **`HttpOnly`, `Secure`, `SameSite=Lax` (or `Strict`) cookies** with server-side session tracking and **refresh token rotation + reuse detection** (revoking the token family on suspected theft).

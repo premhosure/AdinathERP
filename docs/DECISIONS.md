@@ -46,11 +46,15 @@ This file records key architectural and engineering decisions, their rationale, 
 - **Decision:** Defer all GST calculation logic and double-entry journal implementation until a formal Accounting & GST Specification is documented, reviewed with the CA, and explicitly approved.
 - **Consequences:** Prevents costly tax rework and ensures Phase 1–2 schemas carry clean placeholders without premature hardcoded tax logic.
 
-## ADR-008: Authentication Implementation Choice (Managed vs. Backend-Managed)
-- **Status:** `PROPOSED / EVALUATION GATE (Phase 0)`
-- **Context:** Auth can be handled either via a managed provider (e.g., Supabase Auth) or backend-managed authentication (FastAPI + Argon2id + JWT/HTTP-only refresh cookies).
-- **Decision:** Evaluate portability, unified RBAC/session revocation, Dev/Staging/Prod parity, and maintenance cost in Phase 0 before writing auth code. Regardless of provider, RBAC, CA read-only scoping, and audit logging live in FastAPI + PostgreSQL.
-- **Consequences:** Prevents accidental coupling to Supabase client-side auth patterns.
+## ADR-008: Authentication Implementation Choice (Backend-Managed Auth)
+- **Status:** `ACCEPTED` (Sub-Milestone 0.3 Evaluation Gate Approved)
+- **Context:** Auth can be handled either via a managed provider (Option A: Supabase Auth) or backend-managed authentication (Option B: FastAPI + Argon2id + short-lived JWT access tokens + HttpOnly rotating refresh cookies). The ERP uses Docker Compose local PostgreSQL in `development`, dedicated Supabase projects in `staging`/`production`, private admin-provisioned staff/CA accounts, and strict RBAC/location/CA FY controls inside PostgreSQL.
+- **Decision:** Adopt **Option B — Backend-Managed Auth** inside FastAPI + PostgreSQL:
+  - Password hashing with **Argon2id** (never plaintext or weak hashes).
+  - Short-lived signed JWT access tokens (~15 min) paired with **`HttpOnly`, `Secure` (HTTPS), `SameSite=Lax` refresh cookies** backed by a PostgreSQL session/token-family table supporting **refresh token rotation, reuse detection, explicit logout, and admin-triggered "revoke all sessions"**.
+  - Per-IP and per-account login rate limiting / temporary lockout, plus audit logging for all auth events.
+  - Complete **credential isolation**: zero Supabase URLs, `anon` keys, or service-role credentials ever exposed to React, with Supabase Data API / PostgREST disabled or locked down via deny-all RLS.
+- **Consequences:** Identical auth behavior across `development` (Docker Postgres), `staging`, and `production`; unified ACID transactions across identity, RBAC, sessions, and `audit_logs`; zero auth-provider lock-in. The backend team owns password-reset, rate-limiting, and token-rotation implementation and testing in Sub-Milestone 0.4.
 
 ## ADR-009: Three-Environment Isolation, Provisioning Gates & Restore-Tested Backups
 - **Status:** `ACCEPTED`
