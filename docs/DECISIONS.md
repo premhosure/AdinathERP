@@ -1,0 +1,59 @@
+# Architecture Decision Records (ADRs) — Adinath Agri Services ERP
+
+This file records key architectural and engineering decisions, their rationale, and any deferred decision gates.
+
+---
+
+## ADR-001: Modular Monolith Backend with FastAPI, SQLAlchemy 2 & Alembic
+- **Status:** `ACCEPTED`
+- **Context:** The ERP spans 24 closely coupled domains (inventory, billing, returns, party ledgers, cash register, accounting, GST) requiring strong ACID guarantees across operations.
+- **Decision:** Build a single **Modular Monolith** in Python using FastAPI, SQLAlchemy 2.x, Pydantic v2, and Alembic, structured into isolated domain modules (`router → service → repository/models`).
+- **Consequences:** Enables single-transaction consistency across stock, invoice numbering, idempotency, and ledgers while avoiding premature microservices complexity.
+
+## ADR-002: React + JavaScript + Vite Responsive SPA Frontend
+- **Status:** `ACCEPTED`
+- **Context:** Staff and the owner need responsive access across shop desktops, tablets, and mobile browsers without TypeScript build overhead initially.
+- **Decision:** Build a responsive React SPA using JavaScript and Vite, communicating exclusively with FastAPI over HTTPS.
+- **Consequences:** Clean separation of UI and server logic; zero database credentials or business-rule authority in the browser.
+
+## ADR-003: Cloud PostgreSQL (Supabase Initially) with Provider Portability
+- **Status:** `ACCEPTED`
+- **Context:** All devices must share one centralized cloud PostgreSQL database without permanent `localhost` or vendor lock-in.
+- **Decision:** Use PostgreSQL 15+ (initially hosted on Supabase) accessed strictly by FastAPI via standard `DATABASE_URL` and standard SQLAlchemy/Alembic features. Disable/lock down direct browser PostgREST/Data API access.
+- **Consequences:** Migration to AWS RDS, Google Cloud SQL, Neon, or self-hosted PostgreSQL requires only changing environment configuration and restoring a `pg_dump`.
+
+## ADR-004: Multi-Location Schema Readiness from Day 1
+- **Status:** `ACCEPTED`
+- **Context:** Adinath Agri Services starts with one shop/godown, but future warehouses or branches must not require a destructive schema rewrite.
+- **Decision:** Include a `locations` entity (`SHOP`, `WAREHOUSE`, `GODOWN`) in Phase 0 and scope all `stock_movements`, `batch_balances`, invoices, transfers, and cash sessions by `location_id`.
+- **Consequences:** Minimal initial UI overhead (defaults to the single active location) while enabling multi-godown transfers cleanly later.
+
+## ADR-005: Append-Only `stock_movements` + Transactional `batch_balances` Projection
+- **Status:** `ACCEPTED`
+- **Context:** Querying full movement history on every billing line does not scale, while updating a balance column alone loses auditability and risks negative-stock races.
+- **Decision:** Record every physical stock change in immutable `stock_movements` and update `batch_balances` (keyed by `(location_id, product_id, batch_id, stock_status)`) in the same DB transaction using atomic upsert initialization (`INSERT ... ON CONFLICT DO NOTHING`) followed by `SELECT ... FOR UPDATE`. Segregate `SELLABLE`, `QUARANTINE`, `DAMAGED`, and `EXPIRED` statuses.
+- **Consequences:** Guarantees concurrency-safe stock accuracy—even when a new batch balance row does not yet exist—while maintaining 100% movement-to-balance reconcilability.
+
+## ADR-006: Idempotency Keys, Concurrency-Safe Sequences & Single-Source Party Ledgers
+- **Status:** `ACCEPTED`
+- **Context:** Unstable retail internet connections can cause duplicate billing/payment retries, and concurrent billing must never produce duplicate invoice numbers or conflicting outstanding balances.
+- **Decision:** Require `Idempotency-Key` on critical mutations (persisted atomically with the business transaction and protected against stale expired-key replay), generate FY-scoped invoice numbers from row-locked `document_sequences` keyed by `(business_id, financial_year_id, document_type, location_id)` (nullable `location_id` unless per-location numbering is confirmed) backed by DB uniqueness on posted documents, enforce allocation limits under row locks on payments/invoices, and maintain `party_ledger_entries` atomically from authoritative documents with standardized reversal lineage.
+- **Consequences:** Eliminates double-billing, over-allocation, duplicate reversals, and subledger drift, and prepares AR/AP balances for 1:1 General Ledger reconciliation.
+
+## ADR-007: Formal Specification & CA Review Gate for Accounting and GST
+- **Status:** `ACCEPTED`
+- **Context:** Indian GST rules (registration type, HSN/SAC, effective-dated rates, CGST/SGST/IGST, place of supply, inclusive/exclusive math, ITC eligibility, rounding) and double-entry accounting carry legal compliance risks if guessed.
+- **Decision:** Defer all GST calculation logic and double-entry journal implementation until a formal Accounting & GST Specification is documented, reviewed with the CA, and explicitly approved.
+- **Consequences:** Prevents costly tax rework and ensures Phase 1–2 schemas carry clean placeholders without premature hardcoded tax logic.
+
+## ADR-008: Authentication Implementation Choice (Managed vs. Backend-Managed)
+- **Status:** `PROPOSED / EVALUATION GATE (Phase 0)`
+- **Context:** Auth can be handled either via a managed provider (e.g., Supabase Auth) or backend-managed authentication (FastAPI + Argon2id + JWT/HTTP-only refresh cookies).
+- **Decision:** Evaluate portability, unified RBAC/session revocation, Dev/Staging/Prod parity, and maintenance cost in Phase 0 before writing auth code. Regardless of provider, RBAC, CA read-only scoping, and audit logging live in FastAPI + PostgreSQL.
+- **Consequences:** Prevents accidental coupling to Supabase client-side auth patterns.
+
+## ADR-009: Strict Environment Separation & Mandatory Restore-Tested Backups
+- **Status:** `ACCEPTED`
+- **Context:** Testing migrations or dev features against live data risks financial corruption; untested backups create false confidence, and recovery SLAs depend on actual hosting infrastructure.
+- **Decision:** Maintain strictly isolated Development, Staging, and Production environments, combine provider backups with independent off-site encrypted `pg_dump` backups, require an initial Phase 0 Staging restoration test (expanding to business-data integrity checks in later phases), treat RPO/RTO figures as provisional targets until validated by testing, and prohibit destructive Alembic downgrades against Production.
+- **Consequences:** Higher operational discipline, safer Production migrations, and empirically verified disaster-recovery procedures.
