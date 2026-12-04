@@ -355,6 +355,57 @@ def allocate_next_document_number(
     return sequence.current_number, formatted
 
 
+def allocate_or_default_document_number(
+    db: Session,
+    *,
+    business_id: uuid.UUID,
+    financial_year_id: uuid.UUID,
+    document_type: str,
+    default_prefix_code: str,
+    location_id: uuid.UUID | None = None,
+    padding_length: int = 4,
+) -> tuple[int, str]:
+    """Allocate the next FY document number, lazily creating a default FY series if unconfigured."""
+    sequence = repository.lock_document_sequence(
+        db,
+        business_id=business_id,
+        financial_year_id=financial_year_id,
+        document_type=document_type,
+        location_id=location_id,
+    )
+    if sequence is None:
+        fy = repository.get_financial_year_by_id(db, financial_year_id)
+        if fy is None or fy.business_id != business_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Financial year not found for this business.",
+            )
+        if fy.is_closed:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Financial year '{fy.code}' is closed; document numbering is locked.",
+            )
+        sequence = DocumentSequence(
+            business_id=business_id,
+            financial_year_id=financial_year_id,
+            location_id=location_id,
+            document_type=document_type,
+            prefix=f"{default_prefix_code}/{fy.code}/",
+            current_number=0,
+            padding_length=padding_length,
+        )
+        db.add(sequence)
+        db.flush()
+
+    return allocate_next_document_number(
+        db,
+        business_id=business_id,
+        financial_year_id=financial_year_id,
+        document_type=document_type,
+        location_id=location_id,
+    )
+
+
 def ensure_default_business_setup(
     db: Session,
     *,

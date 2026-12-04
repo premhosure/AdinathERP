@@ -55,6 +55,7 @@ class MovementInstruction:
     reference_type: str
     reference_id: uuid.UUID | None = None
     paired_movement_group_id: uuid.UUID | None = None
+    reversal_of_movement_id: uuid.UUID | None = None
     reason: str | None = None
 
 
@@ -306,6 +307,7 @@ def apply_stock_movements(
             entered_quantity=item.entered_quantity.quantize(QTY_QUANT, rounding=ROUND_HALF_UP),
             base_quantity_delta=delta,
             paired_movement_group_id=item.paired_movement_group_id,
+            reversal_of_movement_id=item.reversal_of_movement_id,
             reference_type=item.reference_type,
             reference_id=item.reference_id,
             reason=item.reason,

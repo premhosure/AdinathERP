@@ -3,6 +3,7 @@ import LoginView from "./features/auth/LoginView";
 import CatalogView from "./features/catalog/CatalogView";
 import InventoryView from "./features/inventory/InventoryView";
 import PartiesView from "./features/parties/PartiesView";
+import PurchasesView from "./features/purchases/PurchasesView";
 import SettingsLocationsView from "./features/settings/SettingsLocationsView";
 import { apiRequest } from "./lib/apiClient";
 
@@ -119,6 +120,13 @@ export default function App() {
         >
           Parties &amp; Ledgers
         </button>
+        <button
+          type="button"
+          className={`nav-tab ${activeTab === "purchases" ? "nav-tab-active" : ""}`}
+          onClick={() => setActiveTab("purchases")}
+        >
+          Purchases &amp; Returns
+        </button>
       </nav>
       {activeTab === "settings" ? (
         <SettingsLocationsView
@@ -160,7 +168,7 @@ export default function App() {
             currentUser={sessionState.user}
           />
         </main>
-      ) : (
+      ) : activeTab === "parties" ? (
         <main className="workspace-content">
           <div className="topbar-sub">
             <h1>Phase 2.1 — Customers, Suppliers &amp; Ledgers</h1>
@@ -173,6 +181,23 @@ export default function App() {
             </button>
           </div>
           <PartiesView
+            accessToken={sessionState.accessToken}
+            currentUser={sessionState.user}
+          />
+        </main>
+      ) : (
+        <main className="workspace-content">
+          <div className="topbar-sub">
+            <h1>Phase 2.2 — Purchase Bills &amp; Supplier Returns</h1>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={handleLogout}
+            >
+              Log Out
+            </button>
+          </div>
+          <PurchasesView
             accessToken={sessionState.accessToken}
             currentUser={sessionState.user}
           />
