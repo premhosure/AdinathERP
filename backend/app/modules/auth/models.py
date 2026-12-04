@@ -153,7 +153,11 @@ class UserRole(Base):
         nullable=False,
     )
     # Scopes populated when locations & financial_years land in Sub-Milestone 0.5 / Phase 4.
-    location_scope_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    location_scope_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("locations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     ca_financial_year_scope: Mapped[str | None] = mapped_column(String(32), nullable=True)
     assigned_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
