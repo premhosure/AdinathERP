@@ -5,15 +5,16 @@
 Because this ERP handles real inventory and financial transactions, critical logic must be verified against **real PostgreSQL behavior** (row locks, unique constraints, `CHECK` constraints, `NUMERIC` precision)—never mocked databases alone.
 
 ### Test Pyramid
-1. **Unit Tests (Fast, Isolated):**
+1. **Unit Tests (`pytest` — Fast, Isolated):**
    - Decimal rounding, unit conversion calculations, discount cap validation, permission matrix checks, near-expiry bucket classification (90 / 60 / 30 days).
-2. **PostgreSQL Integration Tests (Authoritative):**
-   - Run against an ephemeral/Docker PostgreSQL 15+ database with real Alembic migrations applied (`alembic upgrade head`).
+2. **PostgreSQL Integration Tests (`pytest` — Authoritative):**
+   - Run against **local Docker Compose PostgreSQL 15+** (Docker Desktop on Windows for `development`, or ephemeral CI PostgreSQL) with real Alembic migrations applied (`alembic upgrade head`). Never use production data in local development or tests.
    - Verify transaction rollbacks, `SELECT ... FOR UPDATE` locking, unique constraints, and foreign-key lineage.
-3. **Concurrency & Race-Condition Tests:**
-   - Multi-threaded / `asyncio.gather` parallel requests hitting real PostgreSQL connections to prove zero overselling, zero duplicate invoice numbers, and safe initial-row creation.
-4. **Frontend & End-to-End Smoke Tests:**
+3. **Concurrency & Transaction Tests (`pytest`):**
+   - Multi-threaded / `asyncio.gather` parallel requests hitting real local PostgreSQL connections to prove zero overselling, zero duplicate invoice numbers, and safe initial-row creation.
+4. **Staging Verification & Frontend / E2E Smoke Tests:**
    - Component tests for billing/payment forms and responsive layout checks; E2E smoke tests for critical flows (Purchase → Sale → Return → Payment → Cash Close).
+   - Dedicated **Staging Supabase** validation (established at Sub-Milestone `0.7`) for migration validation, acceptance testing, release verification, and backup restore drills using synthetic or anonymized data only.
 
 ---
 

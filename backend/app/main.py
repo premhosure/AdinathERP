@@ -1,0 +1,65 @@
+"""FastAPI application entrypoint for Adinath Agri Services ERP."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.core.config import Settings, get_settings
+from app.core.database import (
+    check_database_health,
+    create_db_engine,
+    create_session_factory,
+)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Create and configure the FastAPI modular monolith application."""
+    active_settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        engine = create_db_engine(active_settings) if active_settings.database_url else None
+        app.state.db_engine = engine
+        app.state.session_factory = create_session_factory(engine) if engine is not None else None
+        try:
+            yield
+        finally:
+            if engine is not None:
+                engine.dispose()
+
+    application = FastAPI(
+        title=active_settings.app_name,
+        version="0.2.0",
+        docs_url="/docs" if active_settings.app_env.value != "production" else None,
+        redoc_url="/redoc" if active_settings.app_env.value != "production" else None,
+        lifespan=lifespan,
+    )
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=active_settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+    )
+
+    @application.get("/health", tags=["health"])
+    def health_check() -> JSONResponse:
+        """Verify application liveness and PostgreSQL database connectivity."""
+        is_healthy, db_status = check_database_health(getattr(application.state, "db_engine", None))
+        payload = {
+            "status": "ok" if is_healthy else "degraded",
+            "service": active_settings.app_name,
+            "environment": active_settings.app_env.value,
+            "database": db_status,
+        }
+        http_status = status.HTTP_200_OK if is_healthy else status.HTTP_503_SERVICE_UNAVAILABLE
+        return JSONResponse(status_code=http_status, content=payload)
+
+    return application
+
+
+app = create_app()

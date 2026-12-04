@@ -3,9 +3,9 @@
 ## 1. Deployment Principles
 
 1. **Independent Layer Deployment:** Frontend, Backend, and Database deploy, scale, and roll back independently.
-2. **Cloud-Provider Portability:** Standard Docker containers, standard PostgreSQL (`DATABASE_URL`), and S3-compatible object storage keep the ERP free from single-vendor lock-in.
-3. **Environment Isolation:** **Development**, **Staging**, and **Production** are completely separate with distinct databases, secrets, domains, and object-storage buckets.
-4. **No Localhost Dependency:** Production and Staging run fully online so authorized desktop, tablet, and mobile devices access the same centralized backend and database.
+2. **Cloud-Provider Portability:** Standard Docker containers for the application runtime, standard PostgreSQL (`DATABASE_URL`) accessed via SQLAlchemy + Alembic, and S3-compatible object storage keep the ERP free from single-vendor lock-in. Docker Desktop + Docker Compose are used for local development and testing only—**Docker must not become a production database dependency**.
+3. **Explicit Three-Environment Isolation:** **`development`**, **`staging`**, and **`production`** maintain explicit configurations with independent environment variables, credentials, databases, domains, and object-storage buckets. Staging and Production credentials/databases are never shared.
+4. **No Localhost Dependency in Staging/Production:** Staging and Production run fully online on dedicated Supabase PostgreSQL projects so authorized desktop, tablet, and mobile devices access the centralized backend and database.
 
 ---
 
@@ -36,14 +36,14 @@
 
 ## 3. Environment Separation
 
-| Aspect | Development | Staging | Production |
+| Aspect | `development` | `staging` | `production` |
 | :--- | :--- | :--- | :--- |
-| **Purpose** | Local coding & automated test suites | Pre-release QA, migration dry-runs, & **backup restore drills** | Live Adinath Agri Services business operations |
-| **Database** | Local Docker PostgreSQL or isolated Dev DB | Dedicated Staging Cloud PostgreSQL | Dedicated Production Cloud PostgreSQL |
-| **Data Policy** | Synthetic test fixtures only (never prod data) | Anonymized/synthetic data + isolated restore verification | Real business transactions only (zero demo/mock data) |
-| **Frontend Host** | Local Vite dev server (`localhost`) | Staging preview URL (e.g., `staging-erp...`) | Production custom HTTPS domain |
-| **Backend Host** | Local Uvicorn | Staging container service | Production container service (TLS + strict CORS) |
-| **Secrets** | Local `.env` (gitignored) | Staging secret store | Production secret store (rotated & restricted) |
+| **Purpose** | Local coding & automated `pytest` unit/integration/transaction suites | Established at **Sub-Milestone 0.7** for backup/restore drills, migration validation, acceptance testing, & release verification | Live Adinath Agri Services business operations (provisioned **only** when preparing for live release) |
+| **Database** | Windows **Docker Desktop + Docker Compose** local PostgreSQL 15+ *(never a prod DB dependency)* | Dedicated **Staging Supabase project** (separate DB, credentials, & config) | Separate **Production Supabase project** (never shares staging credentials or DB access) |
+| **Data Policy** | Synthetic test fixtures only (never production data) | Synthetic or anonymized data only | Real business transactions only (zero demo/mock data) |
+| **Frontend Host** | Local Vite dev server (`localhost`; zero DB or Supabase service-role credentials) | Staging preview URL (e.g., `staging-erp...`) | Production custom HTTPS domain |
+| **Backend Host** | Local FastAPI / Uvicorn + Docker Compose dev services | Staging FastAPI container service | Production FastAPI container service (TLS + strict CORS) |
+| **Secrets & Access** | Local `.env` (gitignored), independent dev credentials | Independent Staging secret store & credentials | Independent Production secret store, restricted to authorized admins; backups, recovery, monitoring, SSL & access controls verified pre-launch |
 
 ---
 
@@ -80,10 +80,10 @@
 ### 5.3 Mandatory Restoration Testing Policy (Phased Verification)
 > **Operational Rule:** A backup configuration is **not considered complete** until an actual restoration has been tested end-to-end.
 
-**Phase 0 — Initial Infrastructure Backup & Restoration Test:**
-1. Provision or reset an isolated **Staging** PostgreSQL database (never touch Production).
+**Phase 0 — Initial Infrastructure Backup & Restoration Test (Sub-Milestone 0.7):**
+1. Provision the dedicated **Staging Supabase project** with its own PostgreSQL database, credentials, and configuration (never touch Production or share credentials).
 2. Execute the automated `pg_dump --format=custom` backup, compress and encrypt it, and upload it to the **independent off-site object storage bucket**.
-3. Retrieve the encrypted artifact, verify its SHA-256 checksum, decrypt it, and restore via `pg_restore` into the isolated Staging database.
+3. Retrieve the encrypted artifact, verify its SHA-256 checksum, decrypt it, and restore via `pg_restore` into the isolated Staging Supabase database.
 4. Verify `alembic current` matches expected head and Phase 0 tables (`businesses`, `locations`, `financial_years`, `users`, `roles`, `permissions`, `audit_logs`) are intact and queryable.
 5. Record actual backup size, retrieval time, restore duration, and observed RPO/RTO metrics in the recovery log.
 

@@ -6,7 +6,11 @@
 
 ## 1. Global Schema Standards
 
-- **Target Engine:** PostgreSQL 15+ (cloud-hosted; Supabase PostgreSQL initially).
+- **Target Engine:** PostgreSQL 15+ accessed exclusively through the FastAPI backend via SQLAlchemy 2.x and version-controlled Alembic migrations (portable to standard PostgreSQL hosting; never accessed directly by the React frontend).
+- **Environment Database Targets:**
+  - `development`: Local Windows Docker Desktop + Docker Compose PostgreSQL 15+ (never production data; Docker is never a production database dependency).
+  - `staging`: Dedicated Supabase project (separate DB, credentials, and config) established at Sub-Milestone `0.7` for migration validation, acceptance testing, release verification, and restore drills (synthetic/anonymized data only).
+  - `production`: Separate Supabase project provisioned only when preparing for live release, never sharing staging credentials or DB access.
 - **Primary Keys:** UUIDv7 / UUIDv4 (`UUID`) or `BIGINT GENERATED ALWAYS AS IDENTITY` (to be standardized in Phase 0 initial migration).
 - **Monetary Precision:** `NUMERIC(14, 2)` for all amounts, prices, taxes, discounts, and balances. **Never use `FLOAT` or `DOUBLE PRECISION`.**
 - **Quantity & Conversion Precision:** `NUMERIC(14, 4)` for stock quantities, unit conversion multipliers, and weights/volumes.
@@ -111,4 +115,4 @@ All tables use consistent reversal foreign-key naming (distinct from `original_i
 2. Every migration must define both `upgrade()` and `downgrade()` so reversibility can be verified in **disposable test databases**.
 3. **Never execute destructive Alembic downgrades against Production** where dropping tables or columns could destroy business data. Production schema recovery must use a reviewed **forward-fix migration** or **backup restoration** from the pre-migration snapshot.
 4. Never edit an already-applied migration in Staging or Production; issue a new corrective migration instead.
-5. Test every migration against Staging (with a pre-migration Production snapshot prior to Prod rollout).
+5. Test every migration against local Docker PostgreSQL (`pytest` round-trip) and the dedicated Staging Supabase project before applying to Production (with a pre-migration Production snapshot prior to Prod rollout).

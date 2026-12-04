@@ -16,11 +16,11 @@ This file records key architectural and engineering decisions, their rationale, 
 - **Decision:** Build a responsive React SPA using JavaScript and Vite, communicating exclusively with FastAPI over HTTPS.
 - **Consequences:** Clean separation of UI and server logic; zero database credentials or business-rule authority in the browser.
 
-## ADR-003: Cloud PostgreSQL (Supabase Initially) with Provider Portability
+## ADR-003: Cloud PostgreSQL (Supabase for Staging/Prod) & Local Docker Dev with Portability
 - **Status:** `ACCEPTED`
-- **Context:** All devices must share one centralized cloud PostgreSQL database without permanent `localhost` or vendor lock-in.
-- **Decision:** Use PostgreSQL 15+ (initially hosted on Supabase) accessed strictly by FastAPI via standard `DATABASE_URL` and standard SQLAlchemy/Alembic features. Disable/lock down direct browser PostgREST/Data API access.
-- **Consequences:** Migration to AWS RDS, Google Cloud SQL, Neon, or self-hosted PostgreSQL requires only changing environment configuration and restoring a `pg_dump`.
+- **Context:** All live devices must share one centralized cloud PostgreSQL database without permanent `localhost` or vendor lock-in, while local development and automated tests need repeatable, isolated PostgreSQL instances without touching cloud or production data.
+- **Decision:** Standardize on PostgreSQL 15+ accessed strictly by FastAPI via SQLAlchemy 2.x, Alembic migrations, and standard `DATABASE_URL`—never exposing database credentials or Supabase service-role credentials to the frontend. Use **Docker Desktop + Docker Compose** for local `development` PostgreSQL and repeatable dev services (Docker must **not** become a production database dependency). Use separate dedicated **Supabase** projects for `staging` (established at Sub-Milestone `0.7`) and `production` (provisioned only when preparing for live release). Disable/lock down direct browser PostgREST/Data API access.
+- **Consequences:** Migration to AWS RDS, Google Cloud SQL, Neon, or self-hosted PostgreSQL requires only changing environment configuration and restoring a `pg_dump`, while local development remains fast, repeatable, and isolated.
 
 ## ADR-004: Multi-Location Schema Readiness from Day 1
 - **Status:** `ACCEPTED`
@@ -52,8 +52,12 @@ This file records key architectural and engineering decisions, their rationale, 
 - **Decision:** Evaluate portability, unified RBAC/session revocation, Dev/Staging/Prod parity, and maintenance cost in Phase 0 before writing auth code. Regardless of provider, RBAC, CA read-only scoping, and audit logging live in FastAPI + PostgreSQL.
 - **Consequences:** Prevents accidental coupling to Supabase client-side auth patterns.
 
-## ADR-009: Strict Environment Separation & Mandatory Restore-Tested Backups
+## ADR-009: Three-Environment Isolation, Provisioning Gates & Restore-Tested Backups
 - **Status:** `ACCEPTED`
-- **Context:** Testing migrations or dev features against live data risks financial corruption; untested backups create false confidence, and recovery SLAs depend on actual hosting infrastructure.
-- **Decision:** Maintain strictly isolated Development, Staging, and Production environments, combine provider backups with independent off-site encrypted `pg_dump` backups, require an initial Phase 0 Staging restoration test (expanding to business-data integrity checks in later phases), treat RPO/RTO figures as provisional targets until validated by testing, and prohibit destructive Alembic downgrades against Production.
-- **Consequences:** Higher operational discipline, safer Production migrations, and empirically verified disaster-recovery procedures.
+- **Context:** Testing migrations or dev features against live data risks financial corruption; sharing staging/production credentials risks lateral compromise; untested backups create false confidence, and recovery SLAs depend on actual hosting infrastructure.
+- **Decision:** Maintain three explicit configurations (`development`, `staging`, `production`) with independent environment variables and credentials:
+  1. **`development`:** Local Docker Desktop + Docker Compose PostgreSQL for local dev and `pytest` unit/integration/transaction tests (never production data; Docker is never a production DB dependency).
+  2. **`staging`:** Dedicated Supabase project (separate DB, credentials, and configuration) established during **Sub-Milestone 0.7** for backup/restore drills, migration validation, acceptance testing, and release verification using synthetic or anonymized data only.
+  3. **`production`:** Separate Supabase project provisioned **only** when preparing for the live release, never sharing staging credentials or DB access, restricted to authorized administrators, and protected by verified backups, recovery procedures, monitoring, SSL, and access controls prior to launch.
+  Combine provider backups with independent off-site encrypted `pg_dump` backups, require an initial Phase 0 Staging restoration test (expanding to business-data integrity checks in later phases), treat RPO/RTO figures as provisional targets until validated by testing, and prohibit destructive Alembic downgrades against Production.
+- **Consequences:** Higher operational discipline, zero credential overlap across environments, safer Production migrations, and empirically verified disaster-recovery procedures.

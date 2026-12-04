@@ -8,13 +8,16 @@ The system uses a **Three-Tier Modular Monolith** architecture:
 ┌─────────────────────────────────────────────────────────────┐
 │  Client Layer (Desktop / Tablet / Mobile Browsers)          │
 │  React + JavaScript + Vite SPA (Responsive UI)              │
-│  • Holds NO DB credentials and NO authoritative tax/stock   │
+│  • Communicates exclusively with FastAPI over HTTPS         │
+│  • Holds NO DB or Supabase service-role credentials         │
 └──────────────────────────┬──────────────────────────────────┘
                            │ HTTPS (JSON / PDF / Idempotency-Key)
                            ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  Application Layer (Stateless Containerized FastAPI)        │
 │  Modular Monolith (Routers → Services → Repositories)       │
+│  • Owns business logic, auth, authorization & DB access     │
+│  • SQLAlchemy 2.x + Alembic version-controlled migrations   │
 │  • Auth, RBAC, Audit Logs, Idempotency                      │
 │  • Locations, Catalog, Units, Inventory Engine              │
 │  • Sales, Purchases, Returns, Payments, Cash Register       │
@@ -24,7 +27,8 @@ The system uses a **Three-Tier Modular Monolith** architecture:
                            ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  Data & Storage Layer                                       │
-│  • Cloud PostgreSQL (Supabase initially; provider-portable) │
+│  • PostgreSQL 15+ (Local Docker Compose in dev; separate    │
+│    dedicated Supabase projects in staging & production)     │
 │  • S3-Compatible Object Storage (PDFs, bills, encrypted     │
 │    backups via backend-signed URLs)                         │
 └─────────────────────────────────────────────────────────────┘
@@ -163,9 +167,13 @@ All accounting and GST engine components remain **unimplemented** until a formal
 
 ---
 
-## 9. Cloud Provider Portability
+## 9. Environment Infrastructure & Cloud Provider Portability
 
-- **Database:** Standard SQLAlchemy + Alembic migrations targeting vanilla PostgreSQL 15+ features (avoiding proprietary Supabase-only SQL extensions or PostgREST coupling in core app logic).
+- **Explicit Three-Environment Separation:** Maintain independent configurations, environment variables, and credentials for `development`, `staging`, and `production`:
+  - **`development`:** Windows Docker Desktop + Docker Compose for local PostgreSQL 15+ and repeatable dev services (never using production data; Docker must **not** become a production database dependency).
+  - **`staging`:** Dedicated Supabase project (separate database, credentials, and configuration) established at Sub-Milestone `0.7` for backup/restore drills, migration validation, acceptance testing, and release verification using synthetic/anonymized data only.
+  - **`production`:** Separate Supabase project provisioned only when preparing for live release, never sharing staging credentials or DB access, restricted to authorized administrators.
+- **Database:** Standard SQLAlchemy 2.x + Alembic version-controlled migrations targeting vanilla PostgreSQL 15+ features (avoiding proprietary Supabase-only SQL extensions or PostgREST coupling in core app logic; React never holds DB or Supabase service-role credentials).
 - **Backend:** Stateless Docker container configured exclusively via 12-factor environment variables (`DATABASE_URL`, `STORAGE_*`, `AUTH_*`).
 - **Storage:** S3-compatible interface (`boto3` / standard S3 API) portable across Supabase Storage, Cloudflare R2, AWS S3, or Backblaze B2.
 - **Frontend:** Static Vite build deployable to Vercel, Cloudflare Pages, Netlify, or any CDN.

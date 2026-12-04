@@ -2,7 +2,7 @@
 
 ## 1. Security Principles
 
-1. **Zero Database Exposure to Public Internet or Browser:** PostgreSQL is accessed exclusively by the backend over TLS. Browser clients never hold database connection strings, Supabase service/anon keys, or storage admin credentials.
+1. **Zero Database Exposure to Public Internet or Browser:** PostgreSQL is accessed exclusively by the FastAPI backend via SQLAlchemy over TLS. Browser clients never hold database connection strings, Supabase service-role credentials, `anon` keys for direct table access, or storage admin credentials.
 2. **Backend-Enforced Authority:** Authentication, RBAC permissions, discount limits, credit overrides, pricing, tax math, and stock checks are validated strictly on the server.
 3. **Least Privilege & Read-Only CA Isolation:** Every role receives only the permissions needed for its job; Chartered Accountant (CA) access is read-only and scoped by financial year.
 4. **Immutable Audit Trail:** Sensitive operations and overrides cannot be silently erased.
@@ -39,11 +39,11 @@ Before implementing authentication in Phase 0, the project must evaluate and cho
 
 ## 4. Database & Supabase Isolation
 
-When using Supabase PostgreSQL initially:
+When using Supabase PostgreSQL for `staging` and `production`:
 - **Disable or lock down Supabase Data API / PostgREST** for all ERP tables (or enforce deny-all Row-Level Security with no `anon`/`authenticated` PostgREST grants) so data cannot be queried outside FastAPI.
-- Connect FastAPI using TLS (`sslmode=require`) via a dedicated least-privilege database role.
-- Restrict database network access via SSL + IP allowlists / private networking where supported by the hosting tier.
-- Use separate database instances/projects and credentials for **Development**, **Staging**, and **Production**.
+- Connect FastAPI using TLS (`sslmode=require`) via a dedicated least-privilege database role, and keep Supabase service-role credentials strictly out of the frontend.
+- Restrict database and admin access to authorized administrators via SSL, IP allowlists / private networking where supported by the hosting tier, and pre-launch access controls.
+- Maintain independent configurations, environment variables, and credentials across **`development`** (local Docker Compose PostgreSQL, never production data), **`staging`** (dedicated Supabase project established at Sub-Milestone `0.7`, synthetic/anonymized data only), and **`production`** (separate Supabase project provisioned only when preparing for live release, never sharing staging credentials or DB access).
 
 ---
 
