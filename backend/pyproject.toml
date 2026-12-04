@@ -18,6 +18,8 @@ dependencies = [
     "psycopg[binary]>=3.2.0,<4.0.0",
     "argon2-cffi>=23.1.0,<26.0.0",
     "pyjwt>=2.9.0,<3.0.0",
+    "cryptography>=44.0.0,<53.0.0",
+    "boto3>=1.35.0,<2.0.0",
 ]
 
 [project.optional-dependencies]

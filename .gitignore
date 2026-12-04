@@ -34,11 +34,14 @@ pnpm-debug.log*
 
 # Database Dumps, Local Artifacts & Logs
 *.dump
+*.enc
 *.sql
 !docker/**/*.sql
+!backend/scripts/**/*.sql
 *.sqlite
 *.sqlite3
 *.log
+backups/
 logs/
 tmp/
 

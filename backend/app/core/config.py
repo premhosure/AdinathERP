@@ -68,6 +68,17 @@ class Settings(BaseSettings):
     # Idempotency key retention window.
     idempotency_ttl_days: int = Field(default=14, ge=1, le=90)
 
+    # Off-site encrypted backup & recovery settings (Sub-Milestone 0.7).
+    backup_encryption_key: str | None = None
+    backup_storage_provider: Literal["local", "s3"] = "local"
+    backup_local_dir: str = "./backups"
+    backup_s3_bucket: str | None = None
+    backup_s3_endpoint_url: str | None = None
+    backup_s3_region: str = "auto"
+    backup_s3_access_key_id: str | None = None
+    backup_s3_secret_access_key: str | None = None
+    backup_s3_prefix: str = "adinath-erp/backups"
+
     @property
     def is_refresh_cookie_secure(self) -> bool:
         """Return whether refresh cookies require HTTPS (always True outside development)."""
